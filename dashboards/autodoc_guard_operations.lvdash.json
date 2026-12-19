@@ -1,0 +1,1095 @@
+{
+  "datasets": [
+    {
+      "name": "kpi",
+      "displayName": "kpi",
+      "queryLines": [
+        "SELECT * FROM your_catalog.autodoc_guard_prod.v_kpi_summary"
+      ]
+    },
+    {
+      "name": "outcome",
+      "displayName": "outcome",
+      "queryLines": [
+        "SELECT batch_id, outcome, sum(n) AS records FROM (SELECT batch_id, stack(4, 'Validated', silver_rows, 'Open exception', open_rows, 'Repaired', repaired_rows, 'Duplicate removed', duplicate_rows) AS (outcome, n) FROM your_catalog.autodoc_guard_prod.v_reconciliation) GROUP BY ALL HAVING sum(n) > 0"
+      ]
+    },
+    {
+      "name": "reasons",
+      "displayName": "reasons",
+      "queryLines": [
+        "SELECT CASE split(r, ':')[0] WHEN 'MISSING_REQUIRED' THEN 'Missing required value' WHEN 'TYPE_ERROR' THEN 'Wrong data type' WHEN 'RANGE_ERROR' THEN 'Out of range' WHEN 'JSON_PARSE_ERROR' THEN 'Truncated JSON' WHEN 'UNREADABLE_PDF' THEN 'Unreadable PDF' WHEN 'CONFLICTING_DUPLICATE' THEN 'Conflicting duplicate' ELSE split(r, ':')[0] END AS reason, count(*) AS records FROM (SELECT explode(split(reasons, '; ')) AS r FROM your_catalog.autodoc_guard_prod.quarantine WHERE status = 'OPEN') GROUP BY 1"
+      ]
+    },
+    {
+      "name": "runs",
+      "displayName": "runs",
+      "queryLines": [
+        "SELECT end_ts, batch_id, source_id, status, rows_in, rows_silver, rows_quarantined, quarantine_pct, CASE WHEN reconciliation_ok THEN 'Yes' ELSE 'No' END AS reconciled, retry_count, coalesce(error_class, '') AS error_class FROM your_catalog.autodoc_guard_prod.run_audit WHERE batch_id <> '-' ORDER BY end_ts DESC"
+      ]
+    },
+    {
+      "name": "exceptions",
+      "displayName": "exceptions",
+      "queryLines": [
+        "SELECT batch_id, record_id, work_order_id, reasons, CASE triage_status WHEN 'PROPOSED' THEN 'Fix ready for approval' WHEN 'NEEDS_DATA_OWNER' THEN 'Needs data owner' WHEN 'REJECTED' THEN 'Fix rejected' ELSE 'Not triaged' END AS triage, CASE WHEN triage_status = 'PROPOSED' THEN proposed_change ELSE '' END AS proposed_change, coalesce(repair_id, '') AS repair_id FROM your_catalog.autodoc_guard_prod.v_open_exceptions ORDER BY triage, batch_id, record_id"
+      ]
+    },
+    {
+      "name": "risk",
+      "displayName": "risk",
+      "queryLines": [
+        "SELECT work_order_id, round(max_z, 1) AS risk_z, CASE WHEN flagged THEN 'Flagged' ELSE 'Normal' END AS state FROM your_catalog.autodoc_guard_prod.gold_risk_scores ORDER BY max_z DESC LIMIT 10"
+      ]
+    },
+    {
+      "name": "sweep",
+      "displayName": "sweep",
+      "queryLines": [
+        "SELECT threshold_z, stack(2, 'Precision', precision_score, 'Recall', recall_score) AS (measure, score) FROM your_catalog.autodoc_guard_prod.gold_risk_threshold_sweep"
+      ]
+    },
+    {
+      "name": "incident",
+      "displayName": "incident",
+      "queryLines": [
+        "SELECT batch_id, i + 1 AS line, trim(x) AS explanation FROM (SELECT batch_id, explanation FROM your_catalog.autodoc_guard_prod.gold_incident_explanation ORDER BY created_ts DESC LIMIT 1) LATERAL VIEW posexplode(split(regexp_replace(explanation, '[*]', ''), '[\\r\\n]+|(?<=[.]) +')) t AS i, x WHERE trim(x) <> '' ORDER BY line"
+      ]
+    },
+    {
+      "name": "actions",
+      "displayName": "actions",
+      "queryLines": [
+        "SELECT ts, action, mode, batch_id, approved_by, note FROM your_catalog.autodoc_guard_prod.operator_actions ORDER BY ts DESC"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "operations",
+      "displayName": "Operations",
+      "layout": [
+        {
+          "widget": {
+            "name": "ops_head",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Can we trust the data, and what needs a person now? Synthetic data only. Validated records in a batch on hold stay out of Gold risk scores."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_records_received",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "records_received",
+                      "expression": "`records_received`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "records_received",
+                  "displayName": "Records received"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Records received"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_published_pct",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "published_pct",
+                      "expression": "`published_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "published_pct",
+                  "displayName": "Validated (%)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Validated (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 1,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_open_exceptions",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "open_exceptions",
+                      "expression": "`open_exceptions`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "open_exceptions",
+                  "displayName": "Open exceptions"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Open exceptions"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_held_batches",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "held_batches",
+                      "expression": "`held_batches`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "held_batches",
+                  "displayName": "Batches on hold"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Batches on hold"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_repaired_records",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "repaired_records",
+                      "expression": "`repaired_records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "repaired_records",
+                  "displayName": "Records repaired"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Records repaired"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_unreconciled_batches",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "unreconciled_batches",
+                      "expression": "`unreconciled_batches`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "unreconciled_batches",
+                  "displayName": "Unreconciled batches"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Unreconciled batches"
+              }
+            }
+          },
+          "position": {
+            "x": 5,
+            "y": 1,
+            "width": 1,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "outcome_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "outcome",
+                  "fields": [
+                    {
+                      "name": "batch_id",
+                      "expression": "`batch_id`"
+                    },
+                    {
+                      "name": "outcome",
+                      "expression": "`outcome`"
+                    },
+                    {
+                      "name": "records",
+                      "expression": "`records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "batch_id",
+                  "displayName": "Batch",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "records",
+                  "displayName": "Records",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "outcome",
+                  "displayName": " ",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Validated",
+                        "color": "#257de0"
+                      },
+                      {
+                        "value": "Open exception",
+                        "color": "#f47230"
+                      },
+                      {
+                        "value": "Repaired",
+                        "color": "#00b894"
+                      },
+                      {
+                        "value": "Duplicate removed",
+                        "color": "#f2a600"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Where every record went",
+                "showDescription": true,
+                "description": "Each received record is counted once"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "reason_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "reasons",
+                  "fields": [
+                    {
+                      "name": "reason",
+                      "expression": "`reason`"
+                    },
+                    {
+                      "name": "records",
+                      "expression": "`records`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "records",
+                  "displayName": "Records",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "reason",
+                  "displayName": "Reason",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "mark": {
+                "colors": [
+                  "#257de0"
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Why records are waiting",
+                "showDescription": true,
+                "description": "Open exceptions by reason"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "exceptions_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "exceptions",
+                  "fields": [
+                    {
+                      "name": "batch_id",
+                      "expression": "`batch_id`"
+                    },
+                    {
+                      "name": "record_id",
+                      "expression": "`record_id`"
+                    },
+                    {
+                      "name": "work_order_id",
+                      "expression": "`work_order_id`"
+                    },
+                    {
+                      "name": "reasons",
+                      "expression": "`reasons`"
+                    },
+                    {
+                      "name": "triage",
+                      "expression": "`triage`"
+                    },
+                    {
+                      "name": "proposed_change",
+                      "expression": "`proposed_change`"
+                    },
+                    {
+                      "name": "repair_id",
+                      "expression": "`repair_id`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "batch_id",
+                    "displayName": "Batch"
+                  },
+                  {
+                    "fieldName": "record_id",
+                    "displayName": "Record"
+                  },
+                  {
+                    "fieldName": "work_order_id",
+                    "displayName": "Work order"
+                  },
+                  {
+                    "fieldName": "reasons",
+                    "displayName": "Problem"
+                  },
+                  {
+                    "fieldName": "triage",
+                    "displayName": "Next step"
+                  },
+                  {
+                    "fieldName": "proposed_change",
+                    "displayName": "Proposed fix"
+                  },
+                  {
+                    "fieldName": "repair_id",
+                    "displayName": "Repair ID"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Exceptions to resolve",
+                "showDescription": true,
+                "description": "Approve or reject fixes in notebooks/04_operator_console"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "runs_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "runs",
+                  "fields": [
+                    {
+                      "name": "end_ts",
+                      "expression": "`end_ts`"
+                    },
+                    {
+                      "name": "batch_id",
+                      "expression": "`batch_id`"
+                    },
+                    {
+                      "name": "source_id",
+                      "expression": "`source_id`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "rows_in",
+                      "expression": "`rows_in`"
+                    },
+                    {
+                      "name": "rows_silver",
+                      "expression": "`rows_silver`"
+                    },
+                    {
+                      "name": "rows_quarantined",
+                      "expression": "`rows_quarantined`"
+                    },
+                    {
+                      "name": "quarantine_pct",
+                      "expression": "`quarantine_pct`"
+                    },
+                    {
+                      "name": "reconciled",
+                      "expression": "`reconciled`"
+                    },
+                    {
+                      "name": "retry_count",
+                      "expression": "`retry_count`"
+                    },
+                    {
+                      "name": "error_class",
+                      "expression": "`error_class`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "end_ts",
+                    "displayName": "Finished (UTC)"
+                  },
+                  {
+                    "fieldName": "batch_id",
+                    "displayName": "Batch"
+                  },
+                  {
+                    "fieldName": "source_id",
+                    "displayName": "Source"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "Status"
+                  },
+                  {
+                    "fieldName": "rows_in",
+                    "displayName": "Received"
+                  },
+                  {
+                    "fieldName": "rows_silver",
+                    "displayName": "Validated"
+                  },
+                  {
+                    "fieldName": "rows_quarantined",
+                    "displayName": "Quarantined"
+                  },
+                  {
+                    "fieldName": "quarantine_pct",
+                    "displayName": "Quarantined %"
+                  },
+                  {
+                    "fieldName": "reconciled",
+                    "displayName": "Reconciled"
+                  },
+                  {
+                    "fieldName": "retry_count",
+                    "displayName": "Retries"
+                  },
+                  {
+                    "fieldName": "error_class",
+                    "displayName": "Error class"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Run history"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    },
+    {
+      "name": "risk_ai",
+      "displayName": "Risk and AI",
+      "layout": [
+        {
+          "widget": {
+            "name": "risk_head",
+            "multilineTextboxSpec": {
+              "lines": [
+                "Which work orders look unusual, how far the score can be trusted, and what the AI says about the latest incident."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_flagged_work_orders",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "flagged_work_orders",
+                      "expression": "`flagged_work_orders`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "flagged_work_orders",
+                  "displayName": "Flagged work orders"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Flagged work orders"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_flagged_parts_cost",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpi",
+                  "fields": [
+                    {
+                      "name": "flagged_parts_cost",
+                      "expression": "`flagged_parts_cost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "flagged_parts_cost",
+                  "displayName": "Parts cost on flagged work orders"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Parts cost on flagged work orders"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 1,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "risk_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "risk",
+                  "fields": [
+                    {
+                      "name": "work_order_id",
+                      "expression": "`work_order_id`"
+                    },
+                    {
+                      "name": "risk_z",
+                      "expression": "`risk_z`"
+                    },
+                    {
+                      "name": "state",
+                      "expression": "`state`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "risk_z",
+                  "displayName": "Distance from the typical work order (modified z-score)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "work_order_id",
+                  "displayName": "Work order",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "state",
+                  "displayName": " ",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Flagged",
+                        "color": "#f47230"
+                      },
+                      {
+                        "value": "Normal",
+                        "color": "#257de0"
+                      }
+                    ]
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Ten most unusual work orders",
+                "showDescription": true,
+                "description": "Flagged at 3.5 or above"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "sweep_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sweep",
+                  "fields": [
+                    {
+                      "name": "threshold_z",
+                      "expression": "`threshold_z`"
+                    },
+                    {
+                      "name": "measure",
+                      "expression": "`measure`"
+                    },
+                    {
+                      "name": "score",
+                      "expression": "`score`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "threshold_z",
+                  "displayName": "Flag threshold (z)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "score",
+                  "displayName": "Score",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "measure",
+                  "displayName": " ",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Precision",
+                        "color": "#257de0"
+                      },
+                      {
+                        "value": "Recall",
+                        "color": "#f47230"
+                      }
+                    ]
+                  }
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "How the threshold trades false alarms for misses",
+                "showDescription": true,
+                "description": "Simulated: 200 runs, subtle to obvious anomalies. Active threshold 3.5"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "incident_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "incident",
+                  "fields": [
+                    {
+                      "name": "batch_id",
+                      "expression": "`batch_id`"
+                    },
+                    {
+                      "name": "explanation",
+                      "expression": "`explanation`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "batch_id",
+                    "displayName": "Batch"
+                  },
+                  {
+                    "fieldName": "explanation",
+                    "displayName": "What the AI reported from the run evidence"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Latest incident, explained by Claude Sonnet 5.5",
+                "showDescription": true,
+                "description": "Rejected automatically if it names an ID that is not in the run evidence"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "actions_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "actions",
+                  "fields": [
+                    {
+                      "name": "ts",
+                      "expression": "`ts`"
+                    },
+                    {
+                      "name": "action",
+                      "expression": "`action`"
+                    },
+                    {
+                      "name": "mode",
+                      "expression": "`mode`"
+                    },
+                    {
+                      "name": "batch_id",
+                      "expression": "`batch_id`"
+                    },
+                    {
+                      "name": "approved_by",
+                      "expression": "`approved_by`"
+                    },
+                    {
+                      "name": "note",
+                      "expression": "`note`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "ts",
+                    "displayName": "Time (UTC)"
+                  },
+                  {
+                    "fieldName": "action",
+                    "displayName": "Action"
+                  },
+                  {
+                    "fieldName": "mode",
+                    "displayName": "Mode"
+                  },
+                  {
+                    "fieldName": "batch_id",
+                    "displayName": "Batch"
+                  },
+                  {
+                    "fieldName": "approved_by",
+                    "displayName": "By"
+                  },
+                  {
+                    "fieldName": "note",
+                    "displayName": "Note"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Operator decisions"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 4
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS"
+    }
+  ]
+}

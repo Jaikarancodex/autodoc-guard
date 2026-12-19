@@ -1,0 +1,77 @@
+{
+  "description": "AutoDoc Guard: ingest, validate, publish, triage. Synthetic data only.",
+  "email_notifications": {},
+  "format": "MULTI_TASK",
+  "max_concurrent_runs": 1,
+  "name": "autodoc-guard-pipeline",
+  "parameters": [
+    {
+      "default": "your_catalog",
+      "name": "catalog"
+    },
+    {
+      "default": "autodoc_guard_prod",
+      "name": "schema"
+    }
+  ],
+  "queue": {
+    "enabled": true
+  },
+  "tags": {
+    "project": "autodoc-guard",
+    "usecase": "de-044"
+  },
+  "tasks": [
+    {
+      "disabled": false,
+      "email_notifications": {},
+      "notebook_task": {
+        "notebook_path": "/Users/your.name@example.com/autodoc-guard/notebooks/00_setup",
+        "source": "WORKSPACE"
+      },
+      "run_if": "ALL_SUCCESS",
+      "task_key": "setup",
+      "timeout_seconds": 1800
+    },
+    {
+      "depends_on": [
+        {
+          "task_key": "setup"
+        }
+      ],
+      "disabled": false,
+      "email_notifications": {},
+      "max_retries": 1,
+      "min_retry_interval_millis": 30000,
+      "notebook_task": {
+        "notebook_path": "/Users/your.name@example.com/autodoc-guard/notebooks/02_ingest_and_publish",
+        "source": "WORKSPACE"
+      },
+      "retry_on_timeout": false,
+      "run_if": "ALL_SUCCESS",
+      "task_key": "ingest_and_publish",
+      "timeout_seconds": 1800
+    },
+    {
+      "depends_on": [
+        {
+          "task_key": "ingest_and_publish"
+        }
+      ],
+      "disabled": false,
+      "email_notifications": {},
+      "max_retries": 1,
+      "min_retry_interval_millis": 30000,
+      "notebook_task": {
+        "notebook_path": "/Users/your.name@example.com/autodoc-guard/notebooks/03_ai_triage",
+        "source": "WORKSPACE"
+      },
+      "retry_on_timeout": false,
+      "run_if": "ALL_SUCCESS",
+      "task_key": "ai_triage",
+      "timeout_seconds": 1800
+    }
+  ],
+  "timeout_seconds": 0,
+  "webhook_notifications": {}
+}
